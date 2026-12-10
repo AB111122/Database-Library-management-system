@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Members — DLMS{% endblock %}
+{% block page_title %}Members (Vertical &amp; Horizontal Fragmentation){% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+  <!-- Controls -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+      <div class="relative flex-1 min-w-[200px] max-w-sm">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+        <input id="member-search" type="text" placeholder="Search name, email, CNIC, ID..."
+               class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+      <div class="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800 text-xs font-semibold">
+        <button data-branch="" class="branch-filter-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-white">All Branches</button>
+        <button data-branch="1" class="branch-filter-btn px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300">Karachi</button>
+        <button data-branch="2" class="branch-filter-btn px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300">Lahore</button>
+        <button data-branch="3" class="branch-filter-btn px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300">Islamabad</button>
+      </div>
+    </div>
+
+    <button id="open-register-btn"
+            class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs transition-colors">
+      <i data-lucide="user-plus" class="w-4 h-4"></i>
+      Register Member (2PC)
+    </button>
+  </div>
+
+  <!-- Vertical Split Note -->
+  <div class="rounded-xl border border-violet-200/70 dark:border-violet-900/60 bg-violet-50/60 dark:bg-violet-950/30 px-4 py-2.5 text-xs text-violet-900 dark:text-violet-200 flex flex-wrap items-center gap-2">
+    <i data-lucide="layers" class="w-4 h-4 shrink-0"></i>
+    <span><strong>Vertical + Horizontal Fragmentation:</strong> <code class="font-mono font-bold">member_core</code> lives on the member's home branch node (<code class="font-mono">khi_db</code> / <code class="font-mono">lhr_db</code> / <code class="font-mono">isb_db</code>), while sensitive PII (<code class="font-mono font-bold">member_private</code>: email, phone, address, CNIC) lives exclusively on <code class="font-mono font-bold">hq_db</code>. Click any member to inspect field-by-field provenance!</span>
+  </div>
+
+  <!-- Members Table -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-sm">
+        <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+          <tr>
+            <th class="py-3 px-4 sortable" data-sort="member_id">Member ID</th>
+            <th class="py-3 px-4 sortable" data-sort="full_name">Full Name</th>
+            <th class="py-3 px-4 sortable" data-sort="branch_name">Home Branch</th>
+            <th class="py-3 px-4">Private Email (HQ)</th>
+            <th class="py-3 px-4">Fragments</th>
+            <th class="py-3 px-4 sortable" data-sort="membership_status">Status</th>
+            <th class="py-3 px-4 text-right">Inspect</th>
+          </tr>
+        </thead>
+        <tbody id="members-tbody" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <tr><td colspan="7" class="py-10 text-center text-slate-400">Reconstructing members across fragments...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Register Member Modal -->
+<div id="register-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h3 class="text-base font-bold">Register Member (Distributed 2PC)</h3>
+        <p class="text-xs text-slate-500">Atomically writes <code class="font-mono">member_core</code> to branch node &amp; <code class="font-mono">member_private</code> to HQ</p>
+      </div>
+      <button onclick="MembersPage.closeRegisterModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+
+    <form id="register-form" class="space-y-3.5 text-sm">
+      <div class="p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-800/60 space-y-3">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">Vertical Fragment #1 &rarr; Branch Node (member_core)</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Full Name</label>
+            <input id="m-name" required placeholder="Sara Ahmed" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Home Branch</label>
+            <select id="m-branch" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+              <option value="1">Karachi (khi_db)</option>
+              <option value="2">Lahore (lhr_db)</option>
+              <option value="3">Islamabad (isb_db)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-800/60 space-y-3">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-violet-700 dark:text-violet-300">Vertical Fragment #2 &rarr; HQ Node (hq_db.member_private)</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Email</label>
+            <input id="m-email" type="email" required placeholder="sara.ahmed@dlms.edu.pk" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Phone</label>
+            <input id="m-phone" required placeholder="0300-5551234" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">CNIC</label>
+            <input id="m-cnic" required placeholder="42101-9876543-1" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">Address</label>
+            <input id="m-address" required placeholder="Clifton Block 5, Karachi" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          </div>
+        </div>
+      </div>
+
+      <div id="reg-tx-log"></div>
+
+      <div class="pt-2 flex justify-end gap-2">
+        <button type="button" onclick="MembersPage.closeRegisterModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700">Close</button>
+        <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">Register via 2PC</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Member Detail Modal (Reconstructed from both fragments with node provenance) -->
+<div id="detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col">
+    <div class="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <div>
+        <h3 id="detail-title" class="text-base font-bold">Reconstructed Member Profile</h3>
+        <p class="text-xs text-slate-500">Joined via FDW across vertical &amp; horizontal fragments</p>
+      </div>
+      <button onclick="MembersPage.closeDetailModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div id="detail-body" class="p-5 overflow-y-auto space-y-5 text-sm"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/members.js"></script>
+{% endblock %}

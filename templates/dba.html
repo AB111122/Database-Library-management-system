@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+{% block title %}DBA Console — DLMS{% endblock %}
+{% block page_title %}DBA Administration &amp; Distributed Internals Console{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+  <!-- 6 DBA Tabs -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-2 shadow-xs flex flex-wrap gap-1.5">
+    {% set dba_tabs = [
+      ('fragmentation', 'layers', 'Fragmentation'),
+      ('allocation', 'table-2', 'Allocation (fragment_map)'),
+      ('replication', 'refresh-cw', 'Replication & Live Demo'),
+      ('queries', 'search-code', 'Distributed Queries'),
+      ('transactions', 'git-branch', 'Transactions (2PC)'),
+      ('consistency', 'shield-check', 'Consistency Checker')
+    ] %}
+    {% for key, icon, label in dba_tabs %}
+    <button data-tab="{{ key }}"
+            class="dba-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors {% if loop.first %}bg-indigo-600 text-white shadow-xs{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800{% endif %}">
+      <i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i>
+      {{ label }}
+    </button>
+    {% endfor %}
+  </div>
+
+  <!-- TAB 1: FRAGMENTATION VISUAL DIAGRAM -->
+  <section id="tab-fragmentation" class="dba-panel space-y-5">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="text-sm font-bold">4-Node Cluster Topology &amp; Live Row Distribution</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Real-time row counts queried directly from each PostgreSQL instance</p>
+        </div>
+        <button onclick="DbaPage.loadFragmentation()" class="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">Refresh</button>
+      </div>
+      <div id="frag-node-cards" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+      <h3 class="text-sm font-bold mb-3">Table Fragmentation Matrix &amp; Predicates</h3>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead class="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
+            <tr>
+              <th class="py-2.5 px-3">Table</th>
+              <th class="py-2.5 px-3">Type</th>
+              <th class="py-2.5 px-3 text-center">hq_db</th>
+              <th class="py-2.5 px-3 text-center">khi_db (1)</th>
+              <th class="py-2.5 px-3 text-center">lhr_db (2)</th>
+              <th class="py-2.5 px-3 text-center">isb_db (3)</th>
+              <th class="py-2.5 px-3">Predicate / Allocation Rule</th>
+            </tr>
+          </thead>
+          <tbody id="frag-matrix-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: ALLOCATION (fragment_map) -->
+  <section id="tab-allocation" class="dba-panel hidden">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold">Catalog Allocation Table (<code class="font-mono">hq_db.fragment_map</code>)</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Authoritative metadata mapping each fragment to its allocated node and fragmentation rule</p>
+        </div>
+        <select id="alloc-type-filter" class="px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+          <option value="all">All Fragment Types</option>
+          <option value="replicated">Replicated</option>
+          <option value="horizontal">Horizontal</option>
+          <option value="vertical">Vertical</option>
+        </select>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead class="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
+            <tr>
+              <th class="py-2.5 px-3">Fragment Name</th>
+              <th class="py-2.5 px-3">Table</th>
+              <th class="py-2.5 px-3">Type</th>
+              <th class="py-2.5 px-3">Allocated Node</th>
+              <th class="py-2.5 px-3">Predicate / Columns</th>
+              <th class="py-2.5 px-3">Description</th>
+            </tr>
+          </thead>
+          <tbody id="alloc-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: REPLICATION & LIVE DEMO -->
+  <section id="tab-replication" class="dba-panel hidden space-y-5">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Replication Status -->
+      <div class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-bold">PostgreSQL Logical Replication Monitor</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Reading <code class="font-mono">pg_stat_replication</code> on HQ &amp; <code class="font-mono">pg_stat_subscription</code> on branches</p>
+          </div>
+          <button onclick="DbaPage.loadReplication()" class="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">Refresh</button>
+        </div>
+        <div id="rep-mode-banner"></div>
+        <div id="rep-branches-grid" class="space-y-3"></div>
+      </div>
+
+      <!-- Live Demo: Add Book at HQ -->
+      <div class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+        <div>
+          <h2 class="text-sm font-bold flex items-center gap-2">
+            <i data-lucide="zap" class="w-4 h-4 text-amber-500"></i>
+            Live Replication Demo: Add Book at HQ
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Inserts a book on <code class="font-mono">hq_db</code> only, then polls all 3 branch nodes live to watch logical replication deliver it within milliseconds.</p>
+        </div>
+
+        <form id="rep-demo-form" class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block font-semibold mb-1">ISBN</label>
+              <input id="rd-isbn" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Year</label>
+              <input id="rd-year" type="number" value="2025" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Book Title</label>
+            <input id="rd-title" required value="PostgreSQL 16 Internals & Replication" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block font-semibold mb-1">Author</label>
+              <input id="rd-author" required value="Egor Rogov" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">Category</label>
+              <input id="rd-category" required value="Databases" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Publisher</label>
+            <input id="rd-publisher" required value="Postgres Professional" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">
+            Insert on HQ &amp; Watch Propagation
+          </button>
+        </form>
+
+        <div id="rep-demo-tracker" class="hidden space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: DISTRIBUTED QUERIES -->
+  <section id="tab-queries" class="dba-panel hidden space-y-5">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+      <div>
+        <h2 class="text-sm font-bold">Distributed Query Execution Workbench (FDW)</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Run preset distributed SQL queries and inspect nodes touched, execution time, and PostgreSQL <code class="font-mono">Foreign Scan</code> plans.</p>
+      </div>
+      <div id="dq-presets-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+    </div>
+
+    <div id="dq-result-card" class="hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 id="dq-res-title" class="text-sm font-bold"></h3>
+          <div id="dq-res-meta" class="flex flex-wrap items-center gap-2 text-xs mt-1.5"></div>
+        </div>
+        <button id="dq-toggle-explain" class="px-3 py-1.5 text-xs font-semibold rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300">
+          Toggle EXPLAIN (VERBOSE)
+        </button>
+      </div>
+      <pre id="dq-sql-box" class="rounded-xl bg-slate-100 dark:bg-slate-800/80 p-3 text-xs font-mono overflow-x-auto"></pre>
+      <div id="dq-explain-box" class="hidden rounded-xl bg-slate-950 text-slate-200 p-3 explain-code max-h-72 overflow-auto whitespace-pre"></div>
+      <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead id="dq-thead" class="bg-slate-50 dark:bg-slate-800/70 uppercase text-[11px] text-slate-500"></thead>
+          <tbody id="dq-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: TRANSACTIONS (2PC & SIMULATE FAILURE) -->
+  <section id="tab-transactions" class="dba-panel hidden space-y-5">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Simulate Failure Control & Quick 2PC Demo -->
+      <div class="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-5">
+        <div class="flex items-start justify-between gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+          <div>
+            <h3 class="text-sm font-bold flex items-center gap-2">
+              <i data-lucide="flame" class="w-4 h-4 text-rose-500"></i>
+              Simulate Failure on Participant #2 (PREPARE Stage)
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              When enabled, cross-branch 2PC transactions fail after Participant #1 executes <code class="font-mono">PREPARE TRANSACTION</code>, proving <code class="font-mono">ROLLBACK PREPARED</code> restores both nodes atomically.
+            </p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+            <input id="sim-failure-toggle" type="checkbox" class="sr-only peer" />
+            <div class="w-12 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600"></div>
+          </label>
+        </div>
+
+        <div class="space-y-3">
+          <h3 class="text-sm font-bold">Interactive 2PC Cross-Branch Borrow Demo</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Picks an active Karachi member (<code class="font-mono">khi_db</code>) and an available Lahore copy (<code class="font-mono">lhr_db</code>) and runs a real Two-Phase Commit using the current Simulate-Failure setting.
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <button id="dba-run-2pc-btn" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white">
+              Run Cross-Branch 2PC Borrow
+            </button>
+            <button id="dba-run-2pc-fail-btn" class="px-4 py-2 text-xs font-semibold rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 hover:bg-rose-100">
+              Force 2PC Failure &amp; Rollback Demo
+            </button>
+          </div>
+          <div id="dba-2pc-log"></div>
+        </div>
+      </div>
+
+      <!-- Prepared Transactions Inspector -->
+      <div class="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold">In-Doubt Prepared Transactions (<code class="font-mono">pg_prepared_xacts</code>)</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Inspects all 4 PostgreSQL nodes for unresolved 2PC prepared transactions</p>
+          </div>
+          <button onclick="DbaPage.loadPreparedXacts()" class="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">Refresh</button>
+        </div>
+        <div id="prepared-xacts-list" class="space-y-2.5 text-xs"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: CONSISTENCY CHECKER -->
+  <section id="tab-consistency" class="dba-panel hidden space-y-5">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold">Distributed Consistency &amp; Integrity Checker</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Validates MD5 checksums of replicated tables, horizontal CHECK placement, FDW union completeness, vertical 1:1 bijection, and 2PC state.</p>
+        </div>
+        <button id="run-consistency-btn" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs">
+          <i data-lucide="play" class="w-3.5 h-3.5"></i>
+          Run Consistency Checks
+        </button>
+      </div>
+
+      <div id="consistency-banner"></div>
+      <div id="consistency-list" class="space-y-2.5"></div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dba.js"></script>
+{% endblock %}

@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Borrow & Return — DLMS{% endblock %}
+{% block page_title %}Borrow, Return &amp; Two-Phase Commit (2PC){% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Simulate Failure Warning Banner (visible when enabled in DBA Console) -->
+  <div id="sim-fail-banner" class="hidden rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 text-rose-600"></i>
+      <span><strong>DBA Simulate-Failure Mode is ON:</strong> Cross-branch 2PC operations will intentionally fail on Participant #2 at the PREPARE stage and demonstrate clean <code class="font-mono font-bold">ROLLBACK PREPARED</code>.</span>
+    </div>
+    <a href="/dba#transactions" class="font-semibold underline shrink-0">Configure in DBA Console</a>
+  </div>
+
+  <!-- Top Grid: Borrow Form + Animated Transaction Log -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <!-- Checkout Card -->
+    <div class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
+      <div>
+        <h2 class="text-sm font-bold flex items-center gap-2">
+          <i data-lucide="book-up" class="w-4 h-4 text-indigo-500"></i>
+          Issue Book Copy (Borrow)
+        </h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Select any member and any available copy across Karachi, Lahore, or Islamabad.</p>
+      </div>
+
+      <form id="borrow-form" class="space-y-3.5 text-sm">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Member (Home Branch)</label>
+          <select id="b-member" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold mb-1">Available Book Copy (Owning Branch)</label>
+          <select id="b-copy" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">Loan Period (Days)</label>
+            <input id="b-days" type="number" min="1" max="60" value="14" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div class="flex flex-col justify-end">
+            <div id="tx-mode-preview" class="px-3 py-2 rounded-xl border text-xs font-semibold text-center bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700">
+              Select member &amp; copy
+            </div>
+          </div>
+        </div>
+
+        <div id="tx-routing-explain" class="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          Transaction routing will appear here based on whether Member Branch == Copy Branch.
+        </div>
+
+        <button id="borrow-submit-btn" type="submit"
+                class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-xs transition-colors flex items-center justify-center gap-2">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          Execute Borrow Transaction
+        </button>
+      </form>
+    </div>
+
+    <!-- Step-by-Step Animated Transaction Log -->
+    <div class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-sm font-bold flex items-center gap-2">
+            <i data-lucide="terminal" class="w-4 h-4 text-indigo-500"></i>
+            Live Distributed Transaction Coordinator Log
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Real-time Phase 1 (<code class="font-mono">SELECT FOR UPDATE</code> &rarr; <code class="font-mono">PREPARE TRANSACTION</code>) &amp; Phase 2 (<code class="font-mono">COMMIT/ROLLBACK PREPARED</code>)</p>
+        </div>
+        <button onclick="document.getElementById('borrow-tx-log').innerHTML='<div class=\'py-12 text-center text-xs text-slate-400\'>Submit a Borrow or Return operation to inspect the step-by-step protocol trace.</div>'"
+                class="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">Clear</button>
+      </div>
+      <div id="borrow-tx-log" class="flex-1">
+        <div class="h-full min-h-[200px] rounded-xl border border-dashed border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center text-center p-6 text-slate-400 text-xs">
+          <i data-lucide="git-commit-horizontal" class="w-7 h-7 mb-2 opacity-60"></i>
+          <div>Submit a Borrow or Return operation to watch the animated protocol trace (Local ACID or Cross-Branch 2PC).</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Borrowings Table -->
+  <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+    <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-sm font-bold">Active &amp; Historical Borrowings (All Branches)</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Each row is stored on the branch node owning the physical copy (<code class="font-mono">copy_branch_id</code>).</p>
+      </div>
+      <div class="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800 text-xs font-semibold">
+        <button data-filter="active" class="loan-filter-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-white">Active</button>
+        <button data-filter="overdue" class="loan-filter-btn px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300">Overdue</button>
+        <button data-filter="cross" class="loan-filter-btn px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300">Cross-Branch</button>
+        <button data-filter="returned" class="loan-filter-btn px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300">Returned</button>
+        <button data-filter="all" class="loan-filter-btn px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300">All</button>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-sm">
+        <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+          <tr>
+            <th class="py-3 px-4">Loan / Node</th>
+            <th class="py-3 px-4">Book &amp; Copy</th>
+            <th class="py-3 px-4">Member</th>
+            <th class="py-3 px-4">Route</th>
+            <th class="py-3 px-4">Dates</th>
+            <th class="py-3 px-4">Status &amp; Fine</th>
+            <th class="py-3 px-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="borrowings-tbody" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <tr><td colspan="7" class="py-10 text-center text-slate-400">Loading borrowings from all 3 branch nodes...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/borrow.js"></script>
+{% endblock %}
