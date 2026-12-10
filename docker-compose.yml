@@ -1,0 +1,114 @@
+services:
+  hq_db:
+    image: postgres:16
+    container_name: dlms_hq_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-dlms}
+    command: >
+      postgres
+      -c wal_level=logical
+      -c max_prepared_transactions=20
+      -c max_connections=100
+      -c max_replication_slots=10
+      -c max_wal_senders=10
+    ports:
+      - "5430:5432"
+    volumes:
+      - hq_pgdata:/var/lib/postgresql/data
+    networks:
+      - dlms_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dlms"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  khi_db:
+    image: postgres:16
+    container_name: dlms_khi_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-dlms}
+    command: >
+      postgres
+      -c wal_level=logical
+      -c max_prepared_transactions=20
+      -c max_connections=100
+      -c max_replication_slots=10
+      -c max_wal_senders=10
+    ports:
+      - "5431:5432"
+    volumes:
+      - khi_pgdata:/var/lib/postgresql/data
+    networks:
+      - dlms_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dlms"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  lhr_db:
+    image: postgres:16
+    container_name: dlms_lhr_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-dlms}
+    command: >
+      postgres
+      -c wal_level=logical
+      -c max_prepared_transactions=20
+      -c max_connections=100
+      -c max_replication_slots=10
+      -c max_wal_senders=10
+    ports:
+      - "5432:5432"
+    volumes:
+      - lhr_pgdata:/var/lib/postgresql/data
+    networks:
+      - dlms_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dlms"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  isb_db:
+    image: postgres:16
+    container_name: dlms_isb_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-dlms}
+    command: >
+      postgres
+      -c wal_level=logical
+      -c max_prepared_transactions=20
+      -c max_connections=100
+      -c max_replication_slots=10
+      -c max_wal_senders=10
+    ports:
+      - "5433:5432"
+    volumes:
+      - isb_pgdata:/var/lib/postgresql/data
+    networks:
+      - dlms_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dlms"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+networks:
+  dlms_net:
+    driver: bridge
+
+volumes:
+  hq_pgdata:
+  khi_pgdata:
+  lhr_pgdata:
+  isb_pgdata:

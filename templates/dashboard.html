@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — DLMS{% endblock %}
+{% block page_title %}Distributed Cluster Dashboard{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- KPI Stat Cards -->
+  <div id="kpi-grid" class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+      <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium mb-2">
+        <span>Catalog Titles</span>
+        <i data-lucide="book-marked" class="w-4 h-4 text-indigo-500"></i>
+      </div>
+      <div id="stat-books" class="text-2xl font-extrabold tracking-tight">—</div>
+      <div class="text-[11px] text-slate-400 mt-1">Replicated on all 4 nodes</div>
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+      <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium mb-2">
+        <span>Physical Copies</span>
+        <i data-lucide="library" class="w-4 h-4 text-sky-500"></i>
+      </div>
+      <div id="stat-copies" class="text-2xl font-extrabold tracking-tight">—</div>
+      <div id="stat-copies-sub" class="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">— available</div>
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+      <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium mb-2">
+        <span>Registered Members</span>
+        <i data-lucide="users" class="w-4 h-4 text-violet-500"></i>
+      </div>
+      <div id="stat-members" class="text-2xl font-extrabold tracking-tight">—</div>
+      <div class="text-[11px] text-slate-400 mt-1">Vertical + Horizontal split</div>
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+      <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium mb-2">
+        <span>Active Loans</span>
+        <i data-lucide="book-open-check" class="w-4 h-4 text-amber-500"></i>
+      </div>
+      <div id="stat-active-loans" class="text-2xl font-extrabold tracking-tight">—</div>
+      <div id="stat-cross-sub" class="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1">— cross-branch total</div>
+    </div>
+
+    <div class="col-span-2 lg:col-span-1 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+      <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-medium mb-2">
+        <span>Overdue Loans</span>
+        <i data-lucide="alert-circle" class="w-4 h-4 text-rose-500"></i>
+      </div>
+      <div id="stat-overdue" class="text-2xl font-extrabold tracking-tight text-rose-600 dark:text-rose-400">—</div>
+      <div class="text-[11px] text-slate-400 mt-1">Fine: Rs 10 / day</div>
+    </div>
+  </div>
+
+  <!-- 4 Node Health Indicators -->
+  <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h2 class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <i data-lucide="server" class="w-4 h-4 text-indigo-500"></i>
+          PostgreSQL 16 Node Health &amp; Latency
+        </h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Live connectivity across HQ and 3 city branch nodes with logical replication &amp; 2PC enabled</p>
+      </div>
+      <button id="refresh-dashboard-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        Refresh
+      </button>
+    </div>
+    <div id="node-health-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <div class="col-span-full text-center py-6 text-sm text-slate-400">Loading node health...</div>
+    </div>
+  </section>
+
+  <!-- Charts Row -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="text-sm font-bold">Loans per Branch</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Total, active, and cross-branch borrowings stored on each branch node</p>
+        </div>
+        <span class="text-xs font-mono text-indigo-600 dark:text-indigo-400">FDW: all_borrowings</span>
+      </div>
+      <div class="h-64 relative">
+        <canvas id="loans-branch-chart"></canvas>
+      </div>
+    </div>
+
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+      <div class="mb-4">
+        <h3 class="text-sm font-bold">Copy Status Breakdown</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Aggregated across khi_db, lhr_db, and isb_db</p>
+      </div>
+      <div class="h-64 relative flex items-center justify-center">
+        <canvas id="copy-status-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent Distributed Activity Feed -->
+  <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h3 class="text-sm font-bold flex items-center gap-2">
+          <i data-lucide="activity" class="w-4 h-4 text-indigo-500"></i>
+          Recent Distributed Activity Feed
+        </h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Federated union of <code class="font-mono">audit_log</code> across all 4 PostgreSQL nodes</p>
+      </div>
+      <a href="/dba" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">Open DBA Console &rarr;</a>
+    </div>
+    <div id="activity-feed" class="divide-y divide-slate-100 dark:divide-slate-800">
+      <div class="py-6 text-center text-sm text-slate-400">Loading recent activity...</div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dashboard.js"></script>
+{% endblock %}

@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Books & Catalog — DLMS{% endblock %}
+{% block page_title %}Book Catalog &amp; Distributed Copies{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+  <!-- Action Bar -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+      <div class="relative flex-1 min-w-[200px] max-w-sm">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+        <input id="book-search" type="text" placeholder="Search title, author, ISBN..."
+               class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+      <select id="book-category-filter"
+              class="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <option value="all">All Categories</option>
+      </select>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="open-xbranch-btn"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors">
+        <i data-lucide="globe-2" class="w-4 h-4"></i>
+        Find Across Branches (FDW)
+      </button>
+      <button id="open-add-copy-btn"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+        <i data-lucide="plus-square" class="w-4 h-4"></i>
+        Add Copy to Branch
+      </button>
+      <button id="open-add-book-btn"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs transition-colors">
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        Add Book (HQ)
+      </button>
+    </div>
+  </div>
+
+  <!-- Info Banner -->
+  <div class="rounded-xl border border-indigo-200/70 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/30 px-4 py-2.5 text-xs text-indigo-800 dark:text-indigo-200 flex flex-wrap items-center gap-2">
+    <i data-lucide="info" class="w-4 h-4 shrink-0"></i>
+    <span><strong>Replicated Master:</strong> Adding, editing, or deleting a book writes to <code class="font-mono font-bold">hq_db.book_catalog</code> and propagates automatically to Karachi, Lahore, and Islamabad via PostgreSQL logical replication. Physical copies are routed to their owning branch fragment.</span>
+  </div>
+
+  <!-- Catalog Table -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-sm">
+        <thead class="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+          <tr>
+            <th class="py-3 px-4 sortable" data-sort="title">Title &amp; ISBN</th>
+            <th class="py-3 px-4 sortable" data-sort="author">Author</th>
+            <th class="py-3 px-4 sortable" data-sort="category">Category</th>
+            <th class="py-3 px-4 sortable" data-sort="publish_year">Year</th>
+            <th class="py-3 px-4">Availability by Branch</th>
+            <th class="py-3 px-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="books-tbody" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <tr><td colspan="6" class="py-10 text-center text-slate-400">Loading catalog from HQ + branch fragments...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Add / Edit Book Modal -->
+<div id="book-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-lg w-full p-6">
+    <div class="flex items-center justify-between mb-4">
+      <h3 id="book-modal-title" class="text-base font-bold">Add Book to HQ Catalog</h3>
+      <button onclick="BooksPage.closeBookModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="book-form" class="space-y-3.5 text-sm">
+      <input type="hidden" id="book-mode" value="create" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold mb-1">ISBN</label>
+          <input id="f-isbn" required placeholder="978-0-12-345678-9" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Publish Year</label>
+          <input id="f-year" type="number" min="1450" max="2100" required value="2024" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold mb-1">Title</label>
+        <input id="f-title" required placeholder="Distributed Systems Architecture" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Author</label>
+          <input id="f-author" required placeholder="Author Name" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Category</label>
+          <input id="f-category" required placeholder="Databases" list="category-suggestions" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          <datalist id="category-suggestions">
+            <option value="Databases"></option>
+            <option value="Computer Science"></option>
+            <option value="Science"></option>
+            <option value="History"></option>
+            <option value="Fiction"></option>
+            <option value="Literature"></option>
+            <option value="Philosophy"></option>
+          </datalist>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold mb-1">Publisher</label>
+        <input id="f-publisher" required placeholder="O'Reilly Media" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+      </div>
+      <div class="pt-2 flex justify-end gap-2">
+        <button type="button" onclick="BooksPage.closeBookModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700">Cancel</button>
+        <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">Save to HQ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Add Copy Modal -->
+<div id="copy-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-md w-full p-6">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="text-base font-bold">Add Physical Copy to Branch Fragment</h3>
+      <button onclick="BooksPage.closeCopyModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <form id="copy-form" class="space-y-3.5 text-sm">
+      <div>
+        <label class="block text-xs font-semibold mb-1">Book (ISBN)</label>
+        <select id="c-isbn" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold mb-1">Target Branch Node</label>
+        <select id="c-branch" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+          <option value="1">Karachi Central Library (khi_db)</option>
+          <option value="2">Lahore Main Library (lhr_db)</option>
+          <option value="3">Islamabad National Library (isb_db)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold mb-1">Shelf Location</label>
+        <input id="c-shelf" required placeholder="KHI-A3-2" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+      </div>
+      <div class="pt-2 flex justify-end gap-2">
+        <button type="button" onclick="BooksPage.closeCopyModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700">Cancel</button>
+        <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Insert Copy</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Find Across Branches Modal (Distributed FDW Search) -->
+<div id="xbranch-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-3xl w-full max-h-[88vh] flex flex-col">
+    <div class="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-bold flex items-center gap-2">
+          <i data-lucide="globe-2" class="w-4 h-4 text-indigo-500"></i>
+          Cross-Branch Availability Search (Branch FDW)
+        </h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Queries <code class="font-mono">v_network_book_copies</code> directly from a branch node to peer branches via <code class="font-mono">postgres_fdw</code></p>
+      </div>
+      <button onclick="BooksPage.closeXBranchModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-4 overflow-y-auto">
+      <form id="xbranch-form" class="flex flex-wrap gap-2.5 items-end">
+        <div class="flex-1 min-w-[200px]">
+          <label class="block text-xs font-semibold mb-1">Book Title, Author, or ISBN</label>
+          <input id="xb-query" placeholder="e.g. Database, Dune, 978-..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Execute Query On Node</label>
+          <select id="xb-node" class="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+            <option value="1">khi_db (Karachi)</option>
+            <option value="2">lhr_db (Lahore)</option>
+            <option value="3">isb_db (Islamabad)</option>
+          </select>
+        </div>
+        <button type="submit" class="px-4 py-2 text-sm font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">Search Network</button>
+      </form>
+      <div id="xb-meta" class="hidden rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs flex flex-wrap items-center gap-3"></div>
+      <div id="xb-results" class="space-y-2 text-sm text-slate-500">Enter a query or click "Find across branches" on any book row.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/books.js"></script>
+{% endblock %}
