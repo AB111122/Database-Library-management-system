@@ -7,7 +7,7 @@ CREATE EXTENSION IF NOT EXISTS postgres_fdw;
 -- Foreign Server: HQ
 CREATE SERVER IF NOT EXISTS hq_srv
     FOREIGN DATA WRAPPER postgres_fdw
-    OPTIONS (host 'hq_db', port '5432', dbname 'dlms');
+    OPTIONS (host '{HQ_HOST}', port '{HQ_PORT}', dbname 'dlms');
 
 CREATE USER MAPPING IF NOT EXISTS FOR postgres
     SERVER hq_srv
@@ -16,7 +16,7 @@ CREATE USER MAPPING IF NOT EXISTS FOR postgres
 -- Foreign Server: Peer 1 ({PEER1_NODE})
 CREATE SERVER IF NOT EXISTS {PEER1_PREFIX}_srv
     FOREIGN DATA WRAPPER postgres_fdw
-    OPTIONS (host '{PEER1_NODE}', port '5432', dbname 'dlms');
+    OPTIONS (host '{PEER1_HOST}', port '{PEER1_PORT}', dbname 'dlms');
 
 CREATE USER MAPPING IF NOT EXISTS FOR postgres
     SERVER {PEER1_PREFIX}_srv
@@ -25,7 +25,7 @@ CREATE USER MAPPING IF NOT EXISTS FOR postgres
 -- Foreign Server: Peer 2 ({PEER2_NODE})
 CREATE SERVER IF NOT EXISTS {PEER2_PREFIX}_srv
     FOREIGN DATA WRAPPER postgres_fdw
-    OPTIONS (host '{PEER2_NODE}', port '5432', dbname 'dlms');
+    OPTIONS (host '{PEER2_HOST}', port '{PEER2_PORT}', dbname 'dlms');
 
 CREATE USER MAPPING IF NOT EXISTS FOR postgres
     SERVER {PEER2_PREFIX}_srv

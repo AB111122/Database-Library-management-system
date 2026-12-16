@@ -134,10 +134,24 @@ def run_sql_file(node_name: str, path: Path, replacements: dict | None = None, a
         conn.close()
 
 
-def setup_branch_subscription(node_name: str, sub_name: str, retries: int = 5) -> bool:
+def get_peer_endpoint(node_name: str, local_pg: bool = False) -> tuple[str, int]:
+    """Return (host, port) used by PostgreSQL nodes to connect to each other via FDW/replication."""
+    cfg = NODES[node_name]
+    if local_pg:
+        return cfg["host"], cfg["port"]
+    return cfg["docker_host"], 5432
+
+
+def setup_branch_subscription(node_name: str, sub_name: str, retries: int = 5, local_pg: bool = False) -> bool:
     """Create logical replication subscription on a branch node with retries."""
+    hq_host, hq_port = get_peer_endpoint("hq_db", local_pg=local_pg)
     sub_sql_template = (SQL_BRANCH_DIR / "02_subscription.sql").read_text(encoding="utf-8")
-    sub_sql = sub_sql_template.replace("{NODE_NAME}", node_name).replace("{SUB_NAME}", sub_name)
+    sub_sql = (
+        sub_sql_template.replace("{NODE_NAME}", node_name)
+        .replace("{SUB_NAME}", sub_name)
+        .replace("{HQ_HOST}", str(hq_host))
+        .replace("{HQ_PORT}", str(hq_port))
+    )
 
     for attempt in range(1, retries + 1):
         conn = get_raw_conn(node_name, autocommit=True)
@@ -536,7 +550,14 @@ def print_summary():
 def main():
     parser = argparse.ArgumentParser(description="Initialize Distributed Library Management System databases.")
     parser.add_argument("--reset", action="store_true", help="Clear existing operational data and re-seed.")
+    parser.add_argument(
+        "--local-pg",
+        action="store_true",
+        default=os.environ.get("DLMS_LOCAL_PG", "").lower() in ("1", "true", "yes"),
+        help="Use local host/port endpoints (127.0.0.1:5430-5433) for FDW & replication instead of Docker hostnames.",
+    )
     args = parser.parse_args()
+    local_pg = args.local_pg
 
     print("[1/6] Waiting for all 4 PostgreSQL 16 nodes to accept connections...")
     for node in ALL_NODES:
@@ -560,26 +581,49 @@ def main():
                 "{NODE_NAME}": bnode,
             },
         )
-        ok = setup_branch_subscription(bnode, cfg["sub_name"])
+        ok = setup_branch_subscription(bnode, cfg["sub_name"], local_pg=local_pg)
         if not ok:
             print(f"  [WARN] Could not configure logical subscription on {bnode}; fallback sync queue will be used.")
 
     print("[4/6] Configuring Foreign Data Wrappers (postgres_fdw) across all 4 nodes...")
-    run_sql_file("hq_db", SQL_HQ_DIR / "03_fdw.sql")
+    hq_host, hq_port = get_peer_endpoint("hq_db", local_pg=local_pg)
+    khi_host, khi_port = get_peer_endpoint("khi_db", local_pg=local_pg)
+    lhr_host, lhr_port = get_peer_endpoint("lhr_db", local_pg=local_pg)
+    isb_host, isb_port = get_peer_endpoint("isb_db", local_pg=local_pg)
+    run_sql_file(
+        "hq_db",
+        SQL_HQ_DIR / "03_fdw.sql",
+        replacements={
+            "{KHI_HOST}": khi_host,
+            "{KHI_PORT}": khi_port,
+            "{LHR_HOST}": lhr_host,
+            "{LHR_PORT}": lhr_port,
+            "{ISB_HOST}": isb_host,
+            "{ISB_PORT}": isb_port,
+        },
+    )
     run_sql_file("hq_db", SQL_HQ_DIR / "04_views.sql")
     print("  [OK] HQ FDW servers, foreign tables, global views, and 6 report views created.")
 
     for bnode in BRANCH_NODES:
         peers = [n for n in BRANCH_NODES if n != bnode]
         p1, p2 = NODES[peers[0]], NODES[peers[1]]
+        p1_host, p1_port = get_peer_endpoint(peers[0], local_pg=local_pg)
+        p2_host, p2_port = get_peer_endpoint(peers[1], local_pg=local_pg)
         run_sql_file(
             bnode,
             SQL_BRANCH_DIR / "03_fdw.sql",
             replacements={
                 "{NODE_NAME}": bnode,
+                "{HQ_HOST}": hq_host,
+                "{HQ_PORT}": hq_port,
                 "{PEER1_NODE}": p1["docker_host"],
+                "{PEER1_HOST}": p1_host,
+                "{PEER1_PORT}": p1_port,
                 "{PEER1_PREFIX}": p1["prefix"],
                 "{PEER2_NODE}": p2["docker_host"],
+                "{PEER2_HOST}": p2_host,
+                "{PEER2_PORT}": p2_port,
                 "{PEER2_PREFIX}": p2["prefix"],
             },
         )

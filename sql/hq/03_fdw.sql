@@ -7,15 +7,15 @@ CREATE EXTENSION IF NOT EXISTS postgres_fdw;
 -- Foreign Servers
 CREATE SERVER IF NOT EXISTS khi_srv
     FOREIGN DATA WRAPPER postgres_fdw
-    OPTIONS (host 'khi_db', port '5432', dbname 'dlms');
+    OPTIONS (host '{KHI_HOST}', port '{KHI_PORT}', dbname 'dlms');
 
 CREATE SERVER IF NOT EXISTS lhr_srv
     FOREIGN DATA WRAPPER postgres_fdw
-    OPTIONS (host 'lhr_db', port '5432', dbname 'dlms');
+    OPTIONS (host '{LHR_HOST}', port '{LHR_PORT}', dbname 'dlms');
 
 CREATE SERVER IF NOT EXISTS isb_srv
     FOREIGN DATA WRAPPER postgres_fdw
-    OPTIONS (host 'isb_db', port '5432', dbname 'dlms');
+    OPTIONS (host '{ISB_HOST}', port '{ISB_PORT}', dbname 'dlms');
 
 -- User Mappings
 CREATE USER MAPPING IF NOT EXISTS FOR postgres

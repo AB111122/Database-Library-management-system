@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+.local_pg/
 .env
 *.log
 .DS_Store
