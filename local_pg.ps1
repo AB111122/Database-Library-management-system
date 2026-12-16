@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("start", "stop", "status", "reset")]
+    [ValidateSet("start", "stop", "status", "reset", "run")]
     [string]$Action = "start"
 )
 
@@ -10,6 +10,7 @@ $PgBase = Join-Path $RootDir ".local_pg"
 $PgBin = Join-Path $PgBase "pgsql\bin"
 $DataBase = Join-Path $PgBase "data"
 $LogBase = Join-Path $PgBase "logs"
+$PyExe = Join-Path $RootDir ".venv\Scripts\python.exe"
 
 $Nodes = @(
     @{ Name = "hq_db";  Port = 5430 },
@@ -27,8 +28,30 @@ New-Item -ItemType Directory -Force -Path $DataBase, $LogBase | Out-Null
 
 $PgCtl = Join-Path $PgBin "pg_ctl.exe"
 $InitDb = Join-Path $PgBin "initdb.exe"
-$PgIsReady = Join-Path $PgBin "pg_isready.exe"
-$Psql = Join-Path $PgBin "psql.exe"
+
+function Test-PgReady([int]$Port) {
+    $code = "import sys, psycopg2`ntry:`n c=psycopg2.connect(host='127.0.0.1',port=$Port,dbname='postgres',user='postgres',password='postgres',connect_timeout=2)`n c.close()`nexcept Exception:`n sys.exit(1)"
+    & $PyExe -c $code
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Ensure-DlmsDb([int]$Port, [string]$NodeName) {
+    $code = @'
+import sys, psycopg2
+port = int(sys.argv[1])
+node = sys.argv[2]
+c = psycopg2.connect(host='127.0.0.1', port=port, dbname='postgres', user='postgres', password='postgres')
+c.autocommit = True
+with c.cursor() as cur:
+    cur.execute('SELECT 1 FROM pg_database WHERE datname = %s', ('dlms',))
+    if not cur.fetchone():
+        cur.execute('CREATE DATABASE dlms')
+        print(f'Created database dlms on {node}')
+c.close()
+'@
+    $code | & $PyExe - $Port $NodeName
+    if ($LASTEXITCODE -ne 0) { throw "Failed ensuring database 'dlms' on $NodeName (port $Port)" }
+}
 
 function Stop-AllNodes {
     foreach ($n in $Nodes) {
@@ -67,27 +90,23 @@ max_wal_senders = 10
                 Add-Content -Path (Join-Path $dir "postgresql.conf") -Value $conf -Encoding ASCII
             }
 
-            & $PgCtl -D $dir status *> $null
-            if ($LASTEXITCODE -ne 0) {
+            if (-not (Test-PgReady -Port $n.Port)) {
                 Write-Host "Starting $($n.Name) on 127.0.0.1:$($n.Port)..."
-                & $PgCtl -D $dir -l $log -w start | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw "pg_ctl start failed for $($n.Name). Check $log" }
+                Start-Process -FilePath $PgCtl -ArgumentList @("-D", "`"$dir`"", "-l", "`"$log`"", "start") -WindowStyle Hidden
+                $ready = $false
+                for ($i = 0; $i -lt 40; $i++) {
+                    Start-Sleep -Milliseconds 500
+                    if (Test-PgReady -Port $n.Port) { $ready = $true; break }
+                }
+                if (-not $ready) { throw "Timed out waiting for $($n.Name) on port $($n.Port). Check $log" }
             } else {
                 Write-Host "$($n.Name) is already running on 127.0.0.1:$($n.Port)."
             }
 
-            # Ensure database 'dlms' exists
-            $env:PGPASSWORD = "postgres"
-            $exists = & $Psql -h 127.0.0.1 -p $n.Port -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'dlms'"
-            if ($exists.Trim() -ne "1") {
-                Write-Host "Creating database 'dlms' on $($n.Name)..."
-                & $Psql -h 127.0.0.1 -p $n.Port -U postgres -d postgres -c "CREATE DATABASE dlms;" | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw "CREATE DATABASE dlms failed on $($n.Name)" }
-            }
+            Ensure-DlmsDb -Port $n.Port -NodeName $n.Name
         }
     } finally {
         Remove-Item -Force -ErrorAction SilentlyContinue $pwFile
-        Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
     }
     Write-Host "All 4 local PostgreSQL 16 nodes are online (ports 5430-5433)."
 }
@@ -95,6 +114,11 @@ max_wal_senders = 10
 switch ($Action) {
     "start" {
         Start-AllNodes
+    }
+    "run" {
+        Start-AllNodes
+        Write-Host "Keeping local PostgreSQL cluster daemon alive..."
+        while ($true) { Start-Sleep -Seconds 30 }
     }
     "stop" {
         Stop-AllNodes
@@ -109,8 +133,9 @@ switch ($Action) {
     }
     "status" {
         foreach ($n in $Nodes) {
-            $dir = Join-Path $DataBase $n.Name
-            & $PgIsReady -h 127.0.0.1 -p $n.Port -U postgres -d dlms
+            $ok = Test-PgReady -Port $n.Port
+            $state = if ($ok) { "ONLINE" } else { "OFFLINE" }
+            Write-Host ("{0,-8} 127.0.0.1:{1} -> {2}" -f $n.Name, $n.Port, $state)
         }
     }
 }
